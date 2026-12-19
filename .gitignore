@@ -1,0 +1,14 @@
+target/
+
+# Entornos de desarrollo
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+
+# Credenciales locales
+.env
+
+.DS_Store

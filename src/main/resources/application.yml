@@ -1,0 +1,34 @@
+server:
+  port: ${PORT:8082}
+
+spring:
+  application:
+    name: employee-management-api
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5434/empleados}
+    username: ${DB_USER:empleados}
+    password: ${DB_PASSWORD:empleados}
+  jpa:
+    # El esquema lo administra Flyway; Hibernate solo comprueba que coincida.
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+
+springdoc:
+  api-docs:
+    version: openapi_3_0
+  swagger-ui:
+    path: /swagger-ui.html
+    tags-sorter: alpha
+    persist-authorization: true
+
+app:
+  # Zona usada para interpretar la fecha actual.
+  zona-horaria: ${ZONA_HORARIA:America/Bogota}
+  jwt:
+    # Mínimo 32 caracteres. Vacío: se genera una clave temporal en cada arranque.
+    secreto: ${JWT_SECRET:}
+    duracion: ${JWT_DURACION:60m}
+  administrador:
+    correo: ${ADMIN_EMAIL:}
+    clave: ${ADMIN_PASSWORD:}
