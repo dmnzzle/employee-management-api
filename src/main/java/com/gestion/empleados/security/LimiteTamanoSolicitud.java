@@ -41,9 +41,9 @@ public class LimiteTamanoSolicitud extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest solicitud, HttpServletResponse respuesta, FilterChain cadena)
             throws ServletException, IOException {
         if (solicitud.getContentLengthLong() > BYTES_MAXIMOS) {
-            respuesta.setStatus(HttpStatus.CONTENT_TOO_LARGE.value());
+            respuesta.setStatus(HttpStatus.PAYLOAD_TOO_LARGE.value());
             respuesta.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
-            json.writeValue(respuesta.getOutputStream(), Problemas.crear(HttpStatus.CONTENT_TOO_LARGE,
+            json.writeValue(respuesta.getOutputStream(), Problemas.crear(HttpStatus.PAYLOAD_TOO_LARGE,
                     "Solicitud demasiado grande", "El cuerpo de la solicitud no puede superar 64 KB."));
             return;
         }
