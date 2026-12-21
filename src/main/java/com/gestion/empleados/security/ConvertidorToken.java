@@ -13,7 +13,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Convierte un token válido en el usuario de la solicitud. Consulta la base de datos para que
- * desactivar una cuenta o cambiar su rol tenga efecto inmediato, sin esperar a que venza el token.
+ * desactivar una cuenta, cambiar su rol o cambiar su contraseña tenga efecto inmediato, sin esperar
+ * a que venza el token.
  */
 @Component
 public class ConvertidorToken implements Converter<Jwt, AbstractAuthenticationToken> {
@@ -28,9 +29,16 @@ public class ConvertidorToken implements Converter<Jwt, AbstractAuthenticationTo
     public AbstractAuthenticationToken convert(Jwt token) {
         Usuario usuario = usuarios.findById(Long.valueOf(token.getSubject()))
                 .filter(Usuario::isActivo)
-                .orElseThrow(() -> new InvalidBearerTokenException("La cuenta no existe o está inactiva"));
+                .filter(cuenta -> cuenta.getSesion() == sesionDe(token))
+                .orElseThrow(() -> new InvalidBearerTokenException(
+                        "La cuenta no existe, está inactiva o cambió su contraseña después de emitir el token"));
         return UsernamePasswordAuthenticationToken.authenticated(
                 new UsuarioActual(usuario.getId(), usuario.getRol()), token,
                 List.of(new SimpleGrantedAuthority("ROLE_" + usuario.getRol())));
+    }
+
+    /** Los tokens emitidos antes de existir el número de sesión equivalen a la sesión 0. */
+    private static long sesionDe(Jwt token) {
+        return token.getClaims().get(TokenService.SESION) instanceof Number numero ? numero.longValue() : 0;
     }
 }

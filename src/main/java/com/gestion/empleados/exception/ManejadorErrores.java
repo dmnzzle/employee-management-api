@@ -53,6 +53,16 @@ public class ManejadorErrores extends ResponseEntityExceptionHandler {
         return crear(HttpStatus.CONFLICT, "Operación no permitida", ex.getMessage());
     }
 
+    @ExceptionHandler(PrecondicionRequeridaException.class)
+    public ProblemDetail precondicionRequerida(PrecondicionRequeridaException ex) {
+        return crear(HttpStatus.PRECONDITION_REQUIRED, "Falta la versión del registro", ex.getMessage());
+    }
+
+    @ExceptionHandler(VersionDesactualizadaException.class)
+    public ProblemDetail versionDesactualizada(VersionDesactualizadaException ex) {
+        return crear(HttpStatus.PRECONDITION_FAILED, "Versión desactualizada", ex.getMessage());
+    }
+
     @ExceptionHandler(OptimisticLockingFailureException.class)
     public ProblemDetail edicionSimultanea(OptimisticLockingFailureException ex) {
         return crear(HttpStatus.CONFLICT, "Edición simultánea",

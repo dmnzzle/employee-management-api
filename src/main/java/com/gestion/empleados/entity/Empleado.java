@@ -134,4 +134,5 @@ public class Empleado {
     public LocalDate getFechaRetiro() { return fechaRetiro; }
     public Instant getCreadoEn() { return creadoEn; }
     public Instant getActualizadoEn() { return actualizadoEn; }
+    public long getVersion() { return version; }
 }

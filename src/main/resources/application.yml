@@ -1,5 +1,11 @@
 server:
   port: ${PORT:8082}
+  # Los errores nunca muestran trazas ni mensajes internos.
+  error:
+    include-stacktrace: never
+    include-message: never
+    include-binding-errors: never
+    include-exception: false
 
 spring:
   application:
@@ -8,16 +14,32 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5434/empleados}
     username: ${DB_USER:empleados}
     password: ${DB_PASSWORD:empleados}
+  jackson:
+    deserialization:
+      # Rechaza campos que la API no conoce, como "rol" o "id" en un registro de empleado.
+      fail-on-unknown-properties: true
   jpa:
     # El esquema lo administra Flyway; Hibernate solo comprueba que coincida.
     hibernate:
       ddl-auto: validate
     open-in-view: false
 
+management:
+  # Solo el estado general (UP o DOWN): sin detalles de la base de datos ni de la configuración.
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
 springdoc:
   api-docs:
+    enabled: ${DOCUMENTACION_ACTIVA:true}
     version: openapi_3_0
   swagger-ui:
+    enabled: ${DOCUMENTACION_ACTIVA:true}
     path: /swagger-ui.html
     tags-sorter: alpha
     persist-authorization: true
@@ -28,7 +50,9 @@ app:
   jwt:
     # Mínimo 32 caracteres. Vacío: se genera una clave temporal en cada arranque.
     secreto: ${JWT_SECRET:}
-    duracion: ${JWT_DURACION:60m}
+    duracion: ${JWT_DURACION:30m}
+    # Con true la aplicación no arranca sin JWT_SECRET. El perfil produccion lo activa.
+    exigir-secreto: false
   administrador:
     correo: ${ADMIN_EMAIL:}
     clave: ${ADMIN_PASSWORD:}

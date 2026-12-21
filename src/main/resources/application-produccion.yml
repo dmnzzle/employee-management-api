@@ -1,0 +1,20 @@
+# Perfil para un servidor publicado. Actívelo con PERFIL=produccion.
+server:
+  # Toma la IP del cliente de X-Forwarded-For. Sin esto, todas las solicitudes parecen venir del proxy
+  # y el límite de intentos de inicio de sesión bloquearía a todos a la vez.
+  # No lo active si la API recibe conexiones directas: cualquiera podría falsificar su dirección.
+  forward-headers-strategy: framework
+
+springdoc:
+  # La documentación interactiva describe todos los endpoints. En un servidor se oculta salvo que
+  # se pida con DOCUMENTACION_ACTIVA=true, por ejemplo para una demo pública.
+  api-docs:
+    enabled: ${DOCUMENTACION_ACTIVA:false}
+  swagger-ui:
+    enabled: ${DOCUMENTACION_ACTIVA:false}
+
+app:
+  jwt:
+    # Sin JWT_SECRET la aplicación no arranca: una clave temporal cerraría las sesiones en cada reinicio
+    # y no se podría usar con varios servidores.
+    exigir-secreto: true

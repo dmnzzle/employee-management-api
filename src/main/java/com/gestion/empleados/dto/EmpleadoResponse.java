@@ -6,7 +6,10 @@ import com.gestion.empleados.entity.EstadoEmpleado;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
-/** El documento, el teléfono y el salario se omiten para quien no gestiona personal. */
+/**
+ * El documento, el teléfono y el salario se omiten para quien no gestiona personal.
+ * La versión se envía de vuelta en el encabezado If-Match al actualizar.
+ */
 public record EmpleadoResponse(
         Long id,
         @JsonInclude(JsonInclude.Include.NON_NULL) String documento,
@@ -19,7 +22,8 @@ public record EmpleadoResponse(
         @JsonInclude(JsonInclude.Include.NON_NULL) BigDecimal salario,
         LocalDate fechaIngreso,
         @JsonInclude(JsonInclude.Include.NON_NULL) LocalDate fechaRetiro,
-        EstadoEmpleado estado
+        EstadoEmpleado estado,
+        long version
 ) {
 
     public record Referencia(Long id, String nombre) {
@@ -40,6 +44,7 @@ public record EmpleadoResponse(
                 conReservados ? empleado.getSalario() : null,
                 empleado.getFechaIngreso(),
                 empleado.getFechaRetiro(),
-                empleado.getEstado());
+                empleado.getEstado(),
+                empleado.getVersion());
     }
 }

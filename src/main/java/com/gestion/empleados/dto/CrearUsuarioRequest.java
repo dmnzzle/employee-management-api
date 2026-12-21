@@ -18,7 +18,7 @@ public record CrearUsuarioRequest(
 
         @Schema(example = "UnaClaveSegura2026")
         @NotBlank(message = "La contraseña es obligatoria")
-        @Size(min = 10, max = 72, message = "La contraseña debe tener entre 10 y 72 caracteres")
+        @Size(min = 12, max = 72, message = "La contraseña debe tener entre 12 y 72 caracteres")
         String clave,
 
         @Schema(example = "RRHH")

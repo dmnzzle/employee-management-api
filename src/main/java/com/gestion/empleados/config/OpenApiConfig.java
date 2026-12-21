@@ -18,7 +18,7 @@ public class OpenApiConfig {
         return new OpenAPI()
                 .info(new Info()
                         .title("Employee Management API")
-                        .version("1.0.0")
+                        .version("1.2.0")
                         .description("Gestión de empleados, departamentos y cargos. Inicie sesión en /api/auth/login, "
                                 + "copie el token y péguelo en el botón Authorize."))
                 .components(new Components().addSecuritySchemes(ESQUEMA, new SecurityScheme()

@@ -1,6 +1,8 @@
 services:
   db:
     image: postgres:16
+    security_opt:
+      - no-new-privileges:true
     environment:
       POSTGRES_DB: empleados
       POSTGRES_USER: empleados
@@ -17,6 +19,17 @@ services:
 
   api:
     build: .
+    restart: unless-stopped
+    # El contenedor no puede escribir en su sistema de archivos (salvo /tmp, en memoria),
+    # ni ganar privilegios, ni usar capacidades del sistema: si alguien lograra ejecutar código
+    # dentro, tendría muy poco con qué trabajar.
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       # El perfil demo crea cuentas con una contraseña pública: úselo solo en su equipo.
       SPRING_PROFILES_ACTIVE: ${PERFIL-demo}
