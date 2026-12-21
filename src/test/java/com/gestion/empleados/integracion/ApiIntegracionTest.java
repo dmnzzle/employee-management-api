@@ -1,5 +1,6 @@
 package com.gestion.empleados.integracion;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -74,21 +75,52 @@ class ApiIntegracionTest {
     void recorreElCicloDeUnEmpleado() throws Exception {
         long id = crearEmpleado(1, "Laura", "Gómez", desarrollador, 3000, "2024-01-15");
         String ruta = "/api/empleados/" + id;
+        String version = etag(ruta);
 
-        enviar(put(ruta), rrhh, empleado(1, "Laura", "Gómez Paz", asesor, 4000, "2024-01-15"))
+        actualizar(ruta, version, empleado(1, "Laura", "Gómez Paz", asesor, 4000, "2024-01-15"))
                 .andExpect(status().isOk())
+                .andExpect(header().exists("ETag"))
                 .andExpect(jsonPath("$.apellidos").value("Gómez Paz"))
                 .andExpect(jsonPath("$.departamento.nombre").value("Ventas de prueba"));
         enviar(post(ruta + "/retiro"), rrhh, "{\"fecha\": \"2024-06-30\"}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.estado").value("RETIRADO"));
-        enviar(put(ruta), rrhh, empleado(1, "Laura", "Gómez", asesor, 4000, "2024-01-15"))
+        actualizar(ruta, etag(ruta), empleado(1, "Laura", "Gómez", asesor, 4000, "2024-01-15"))
                 .andExpect(status().isConflict());
         borrar(ruta + "/retiro", rrhh).andExpect(status().isOk()).andExpect(jsonPath("$.fechaRetiro").doesNotExist());
+
+        consultar(ruta + "/historial", rrhh)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(5)))
+                .andExpect(jsonPath("$[0].tipo").value("INGRESO"))
+                .andExpect(jsonPath("$[1].tipo").value("CAMBIO_CARGO"))
+                .andExpect(jsonPath("$[1].valorNuevo").value("Asesor"))
+                .andExpect(jsonPath("$[2].tipo").value("CAMBIO_SALARIO"))
+                .andExpect(jsonPath("$[2].valorAnterior").value("3000"))
+                .andExpect(jsonPath("$[3].tipo").value("RETIRO"))
+                .andExpect(jsonPath("$[4].tipo").value("ANULACION_RETIRO"))
+                .andExpect(jsonPath("$[4].realizadoPor.nombre").value("Rosa"));
+        consultar(ruta + "/historial", consulta).andExpect(status().isForbidden());
 
         borrar(ruta, rrhh).andExpect(status().isForbidden());
         borrar(ruta, admin).andExpect(status().isNoContent());
         consultar(ruta, rrhh).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void noSobrescribeCambiosAjenos() throws Exception {
+        long id = crearEmpleado(1, "Laura", "Gómez", desarrollador, 3000, "2024-01-15");
+        String ruta = "/api/empleados/" + id;
+        String leidaPorAmbas = etag(ruta);
+
+        enviar(put(ruta), rrhh, empleado(1, "Laura", "Gómez", desarrollador, 3500, "2024-01-15"))
+                .andExpect(status().isPreconditionRequired());
+        actualizar(ruta, leidaPorAmbas, empleado(1, "Laura", "Gómez", desarrollador, 3500, "2024-01-15"))
+                .andExpect(status().isOk());
+        actualizar(ruta, leidaPorAmbas, empleado(1, "Laura", "Gómez", desarrollador, 3200, "2024-01-15"))
+                .andExpect(status().isPreconditionFailed())
+                .andExpect(jsonPath("$.title").value("Versión desactualizada"));
+        consultar(ruta, rrhh).andExpect(jsonPath("$.salario").value(3500.0));
     }
 
     @Test
@@ -201,6 +233,71 @@ class ApiIntegracionTest {
     }
 
     @Test
+    void cambiarLaClaveCierraLasSesionesAnteriores() throws Exception {
+        String nueva = "OtraClaveSegura2026";
+        enviar(put("/api/usuarios/yo/clave"), consulta, cambioDeClave("incorrecta", nueva))
+                .andExpect(status().isBadRequest());
+        enviar(put("/api/usuarios/yo/clave"), consulta, cambioDeClave(CLAVE, nueva))
+                .andExpect(status().isNoContent());
+
+        consultar("/api/usuarios/yo", consulta).andExpect(status().isUnauthorized());
+        enviar(post("/api/auth/login"), null, credenciales("carlos@prueba.local", CLAVE))
+                .andExpect(status().isUnauthorized());
+        consultar("/api/usuarios/yo", entrar("carlos@prueba.local", nueva)).andExpect(status().isOk());
+    }
+
+    @Test
+    void enviaEncabezadosDeSeguridad() throws Exception {
+        consultar("/api/usuarios/yo", consulta)
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Security-Policy", containsString("default-src 'none'")))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("X-Frame-Options", "DENY"))
+                .andExpect(header().string("Referrer-Policy", "no-referrer"))
+                .andExpect(header().string("Cache-Control", containsString("no-store")));
+    }
+
+    @Test
+    void rechazaCamposDesconocidosYCuerposEnormes() throws Exception {
+        enviar(post("/api/usuarios"), admin, "{\"nombre\": \"Eva\", \"correo\": \"eva@prueba.local\", "
+                + "\"clave\": \"" + CLAVE + "\", \"rol\": \"CONSULTA\", \"activo\": false}")
+                .andExpect(status().isBadRequest());
+        enviar(post("/api/auth/login"), null, credenciales("a".repeat(70_000) + "@prueba.local", CLAVE))
+                .andExpect(status().is(413));
+    }
+
+    @Test
+    void cerrarSesionesInvalidaElToken() throws Exception {
+        enviar(post("/api/usuarios/yo/cerrar-sesiones"), consulta, "").andExpect(status().isNoContent());
+        consultar("/api/usuarios/yo", consulta).andExpect(status().isUnauthorized());
+        consultar("/api/usuarios/yo", entrar("carlos@prueba.local")).andExpect(status().isOk());
+    }
+
+    @Test
+    void elAdministradorRestableceClavesYAuditaLosEventos() throws Exception {
+        String restablecida = "Restablecida2026Segura";
+        enviar(post("/api/auth/login"), null, credenciales("carlos@prueba.local", "NoEsLaClave2026"))
+                .andExpect(status().isUnauthorized());
+        enviar(put("/api/usuarios/" + consultaId + "/clave"), admin, "{\"claveNueva\": \"Password2026!\"}")
+                .andExpect(status().isBadRequest());
+        enviar(put("/api/usuarios/" + consultaId + "/clave"), rrhh, "{\"claveNueva\": \"" + restablecida + "\"}")
+                .andExpect(status().isForbidden());
+        enviar(put("/api/usuarios/" + consultaId + "/clave"), admin, "{\"claveNueva\": \"" + restablecida + "\"}")
+                .andExpect(status().isNoContent());
+
+        consultar("/api/usuarios/yo", consulta).andExpect(status().isUnauthorized());
+        consultar("/api/usuarios/yo", entrar("carlos@prueba.local", restablecida)).andExpect(status().isOk());
+
+        consultar("/api/auditoria?cuentaId=" + consultaId, admin)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.contenido[0].tipo").value("INICIO_SESION"))
+                .andExpect(jsonPath("$.contenido[1].tipo").value("RESTABLECIMIENTO_CLAVE"))
+                .andExpect(jsonPath("$.contenido[2].tipo").value("INICIO_FALLIDO"))
+                .andExpect(jsonPath("$.contenido[2].detalle").value("Contraseña incorrecta"));
+        consultar("/api/auditoria", rrhh).andExpect(status().isForbidden());
+    }
+
+    @Test
     void bloqueaElInicioDeSesionTrasCincoFallos() throws Exception {
         String credenciales = "{\"correo\": \"bloqueo@prueba.local\", \"clave\": \"incorrecta\"}";
         for (int intento = 0; intento < 5; intento++) {
@@ -217,6 +314,7 @@ class ApiIntegracionTest {
         api.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths['/api/empleados'].get").exists());
+        api.perform(get("/actuator/health")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"));
     }
 
     private void esperarTotal(String filtros, int total) throws Exception {
@@ -258,11 +356,32 @@ class ApiIntegracionTest {
     }
 
     private String entrar(String correo) throws Exception {
-        String respuesta = enviar(post("/api/auth/login"), null,
-                "{\"correo\": \"" + correo + "\", \"clave\": \"" + CLAVE + "\"}")
+        return entrar(correo, CLAVE);
+    }
+
+    private String entrar(String correo, String clave) throws Exception {
+        String respuesta = enviar(post("/api/auth/login"), null, credenciales(correo, clave))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         return json.readTree(respuesta).get("token").asText();
+    }
+
+    private static String credenciales(String correo, String clave) {
+        return "{\"correo\": \"" + correo + "\", \"clave\": \"" + clave + "\"}";
+    }
+
+    private static String cambioDeClave(String actual, String nueva) {
+        return "{\"claveActual\": \"" + actual + "\", \"claveNueva\": \"" + nueva + "\"}";
+    }
+
+    /** Versión vigente del registro, tal como la entrega el encabezado ETag. */
+    private String etag(String ruta) throws Exception {
+        return consultar(ruta, rrhh).andExpect(status().isOk()).andExpect(header().exists("ETag"))
+                .andReturn().getResponse().getHeader("ETag");
+    }
+
+    private ResultActions actualizar(String ruta, String etag, String cuerpo) throws Exception {
+        return enviar(put(ruta).header("If-Match", etag), rrhh, cuerpo);
     }
 
     private ResultActions consultar(String ruta, String token) throws Exception {

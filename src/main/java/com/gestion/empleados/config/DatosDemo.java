@@ -3,9 +3,11 @@ package com.gestion.empleados.config;
 import com.gestion.empleados.dto.CargoRequest;
 import com.gestion.empleados.dto.DepartamentoRequest;
 import com.gestion.empleados.dto.EmpleadoRequest;
+import com.gestion.empleados.dto.EmpleadoResponse;
 import com.gestion.empleados.entity.Rol;
 import com.gestion.empleados.repository.DepartamentoRepository;
 import com.gestion.empleados.repository.UsuarioRepository;
+import com.gestion.empleados.security.UsuarioActual;
 import com.gestion.empleados.service.CargoService;
 import com.gestion.empleados.service.DepartamentoService;
 import com.gestion.empleados.service.EmpleadoService;
@@ -36,6 +38,8 @@ public class DatosDemo implements ApplicationRunner {
     private final CargoService cargoService;
     private final EmpleadoService empleadoService;
     private final Clock reloj;
+    /** Cuenta a la que se atribuyen los cambios de ejemplo en el historial. */
+    private UsuarioActual autor;
 
     public DatosDemo(UsuarioRepository usuarios, DepartamentoRepository departamentos,
                      UsuarioService usuarioService, DepartamentoService departamentoService,
@@ -53,15 +57,18 @@ public class DatosDemo implements ApplicationRunner {
     @Transactional
     public void run(ApplicationArguments argumentos) {
         LOG.warn("Perfil demo activo: hay cuentas con una contraseña pública");
-        crearCuenta("Admin Demo", "admin@demo.local", Rol.ADMIN);
-        crearCuenta("Recursos Humanos Demo", "rrhh@demo.local", Rol.RRHH);
-        crearCuenta("Consulta Demo", "consulta@demo.local", Rol.CONSULTA);
+        crearCuenta("Administración de prueba", "admin@demo.local", Rol.ADMIN);
+        crearCuenta("Recursos Humanos de prueba", "rrhh@demo.local", Rol.RRHH);
+        crearCuenta("Consulta de prueba", "consulta@demo.local", Rol.CONSULTA);
         if (departamentos.count() == 0) {
             crearOrganizacion();
         }
     }
 
     private void crearOrganizacion() {
+        autor = usuarios.findByCorreo("rrhh@demo.local")
+                .map(cuenta -> new UsuarioActual(cuenta.getId(), cuenta.getRol()))
+                .orElseThrow();
         Long tecnologia = departamento("Tecnología", "Desarrollo, infraestructura y soporte");
         Long personas = departamento("Recursos Humanos", "Selección, bienestar y nómina");
         Long ventas = departamento("Ventas", "Atención comercial y cuentas");
@@ -76,7 +83,7 @@ public class DatosDemo implements ApplicationRunner {
         Long contador = cargo("Contador", finanzas, 4_200_000, 7_500_000);
 
         empleado(1, "Valentina", "Rojas Mejía", desarrollador, 6_800_000, 26);
-        empleado(2, "Samuel", "Castro León", desarrollador, 5_400_000, 8);
+        Long samuel = empleado(2, "Samuel", "Castro León", desarrollador, 5_400_000, 8);
         empleado(3, "Isabella", "Moreno Díaz", lider, 10_500_000, 70);
         empleado(4, "Mateo", "Herrera Gil", soporte, 2_900_000, 15);
         empleado(5, "Luciana", "Pardo Ríos", soporte, 2_500_000, 4);
@@ -86,7 +93,13 @@ public class DatosDemo implements ApplicationRunner {
         empleado(9, "Emilio", "Salazar Cano", coordinador, 5_200_000, 52);
         empleado(10, "Antonia", "Lozano Vera", contador, 5_900_000, 64);
         Long retirado = empleado(11, "Joaquín", "Nieto Franco", asesor, 2_100_000, 38);
-        empleadoService.retirar(retirado, LocalDate.now(reloj).minusMonths(3));
+        empleadoService.retirar(retirado, LocalDate.now(reloj).minusMonths(3), autor);
+
+        // Un aumento de salario, para que el historial de ejemplo muestre un cambio.
+        EmpleadoResponse actual = empleadoService.obtener(samuel, autor);
+        empleadoService.actualizar(samuel, actual.version(), new EmpleadoRequest(actual.documento(),
+                actual.nombres(), actual.apellidos(), actual.correo(), actual.telefono(), actual.cargo().id(),
+                BigDecimal.valueOf(6_000_000), actual.fechaIngreso()), autor);
     }
 
     private void crearCuenta(String nombre, String correo, Rol rol) {
@@ -107,6 +120,6 @@ public class DatosDemo implements ApplicationRunner {
     private Long empleado(int numero, String nombres, String apellidos, Long cargoId, long salario, int meses) {
         return empleadoService.registrar(new EmpleadoRequest("DEMO-%04d".formatted(1000 + numero), nombres, apellidos,
                 "empleado%02d@example.com".formatted(numero), null, cargoId, BigDecimal.valueOf(salario),
-                LocalDate.now(reloj).minusMonths(meses))).id();
+                LocalDate.now(reloj).minusMonths(meses)), autor).id();
     }
 }

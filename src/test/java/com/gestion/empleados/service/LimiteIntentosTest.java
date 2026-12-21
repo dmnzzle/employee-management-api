@@ -42,6 +42,29 @@ class LimiteIntentosTest {
     }
 
     @Test
+    void bloqueaUnaDireccionQuePruebaMuchosCorreos() {
+        for (int i = 0; i < 29; i++) {
+            limite.registrarFallo("persona" + i + "@example.com", IP);
+        }
+        assertThatCode(() -> limite.comprobar("otra@example.com", IP)).doesNotThrowAnyException();
+
+        limite.registrarFallo("persona29@example.com", IP);
+        assertThatThrownBy(() -> limite.comprobar("otra@example.com", IP))
+                .isInstanceOf(DemasiadosIntentosException.class);
+        assertThatCode(() -> limite.comprobar("otra@example.com", "10.0.0.2")).doesNotThrowAnyException();
+    }
+
+    @Test
+    void unInicioCorrectoNoBorraLosFallosDeLaDireccion() {
+        for (int i = 0; i < 30; i++) {
+            limite.registrarFallo("persona" + i + "@example.com", IP);
+        }
+        limite.olvidar(CORREO, IP);
+
+        assertThatThrownBy(() -> limite.comprobar(CORREO, IP)).isInstanceOf(DemasiadosIntentosException.class);
+    }
+
+    @Test
     void elBloqueoTerminaALosQuinceMinutos() {
         fallar(5);
         when(reloj.instant()).thenReturn(DatosPrueba.AHORA.plus(Duration.ofMinutes(15)));

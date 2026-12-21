@@ -13,26 +13,32 @@ El proyecto cuida dos aspectos propios de los datos de personal: que los registr
 | Registrar empleados | Valida los datos, impide documentos y correos repetidos, y comprueba que el salario esté en la banda del cargo |
 | Consultar empleados | Resultados paginados y ordenados por apellido |
 | Filtrar | Por departamento, cargo, estado, fecha de ingreso y texto. Los filtros se combinan |
-| Actualizar información | Cambia los datos personales, el cargo o el salario |
+| Actualizar información | Cambia los datos personales, el cargo o el salario, sin pisar cambios que otra persona guardó antes |
+| Consultar el historial | Ingreso, cambios de cargo y de salario, retiros y anulaciones, con quién hizo cada uno |
 | Registrar retiros | Conserva los datos de quien deja la organización y lo excluye de la nómina |
 | Eliminar registros | Borrado definitivo, reservado al administrador |
 | Gestionar departamentos | Crear, consultar, actualizar y eliminar los que no tienen cargos |
 | Administrar cargos | Cada cargo pertenece a un departamento y define un salario mínimo y uno máximo |
 | Consultar reportes | Nómina por departamento, promedio y mediana salarial por cargo, y antigüedad |
+| Cambiar la contraseña | Cada persona cambia la suya; las sesiones abiertas con la anterior se cierran |
+| Cerrar sesión | Invalida todos los tokens de la cuenta, en cualquier equipo |
+| Restablecer contraseñas | El administrador asigna una nueva a quien la olvidó y cierra sus sesiones |
+| Auditar la seguridad | Registro inalterable de inicios de sesión, intentos fallidos, cambios de contraseña y de rol, y eliminaciones |
 
 ## Tecnologías
 
 | Tecnología | Uso |
 |---|---|
-| Java 17 y Spring Boot 3.5 | Lógica y servicios REST |
+| Java 21 y Spring Boot 3.5 | Lógica y servicios REST |
 | PostgreSQL 16 | Base de datos |
 | Spring Data JPA e Hibernate | Persistencia, relaciones y filtros dinámicos |
 | SQL con `JdbcClient` | Reportes agregados |
 | Spring Security y JWT | Autenticación y permisos por rol |
 | Flyway | Creación y versionado de las tablas |
 | Swagger (springdoc-openapi) | Documentación interactiva |
+| Spring Boot Actuator | Estado del servicio en `/actuator/health` |
 | JUnit 5 y Mockito | Pruebas unitarias y de integración |
-| Docker Compose y GitHub Actions | Ejecución local y pruebas automáticas |
+| Docker Compose, GitHub Actions y Dependabot | Ejecución local, pruebas automáticas y dependencias al día |
 
 ## Puesta en marcha
 
@@ -82,8 +88,11 @@ Los identificadores corresponden a una base recién creada.
 
 2. Envíe otra persona con `"salario": 20000000`. La respuesta es 409, porque supera la banda del cargo.
 3. Filtre en `GET /api/empleados` con `departamentoId=1` y `cargoId=1`.
-4. Consulte `GET /api/reportes/departamentos`.
-5. Cambie a la cuenta **consulta** y repita el paso 3: el salario, el documento y el teléfono ya no aparecen. Los reportes responden 403.
+4. Consulte a Mariana en `GET /api/empleados/{id}` y anote el encabezado `ETag` de la respuesta, por ejemplo `"0"`.
+5. Súbale el salario con `PUT /api/empleados/{id}`, escribiendo ese valor en el campo `If-Match`. Repita la misma solicitud con el mismo `If-Match`: la respuesta es 412, porque el registro ya cambió.
+6. Revise `GET /api/empleados/{id}/historial`: aparecen el ingreso y el cambio de salario. El empleado de ejemplo Samuel Castro trae un aumento registrado.
+7. Consulte `GET /api/reportes/departamentos`.
+8. Cambie a la cuenta **consulta** y repita el paso 3: el salario, el documento y el teléfono ya no aparecen. Los reportes y el historial responden 403.
 
 ## Servicios
 
@@ -91,9 +100,10 @@ Los identificadores corresponden a una base recién creada.
 |---|---|---|
 | `POST /api/auth/login` | Inicia sesión | Público |
 | `GET /api/empleados` | Consulta y filtra | Consulta |
-| `GET /api/empleados/{id}` | Consulta un empleado | Consulta |
+| `GET /api/empleados/{id}` | Consulta un empleado y entrega su versión en `ETag` | Consulta |
+| `GET /api/empleados/{id}/historial` | Consulta los cambios del empleado | RRHH |
 | `POST /api/empleados` | Registra | RRHH |
-| `PUT /api/empleados/{id}` | Actualiza | RRHH |
+| `PUT /api/empleados/{id}` | Actualiza; exige `If-Match` | RRHH |
 | `POST /api/empleados/{id}/retiro` | Registra el retiro | RRHH |
 | `DELETE /api/empleados/{id}/retiro` | Anula un retiro | RRHH |
 | `DELETE /api/empleados/{id}` | Elimina | Administrador |
@@ -102,6 +112,11 @@ Los identificadores corresponden a una base recién creada.
 | `DELETE` en departamentos y cargos | Elimina si no está en uso | Administrador |
 | `GET /api/reportes/departamentos`, `/cargos`, `/antiguedad` | Genera los reportes | RRHH |
 | `GET /api/usuarios/yo` | Consulta la cuenta propia | Consulta |
+| `PUT /api/usuarios/yo/clave` | Cambia la contraseña propia y cierra sus sesiones | Consulta |
+| `POST /api/usuarios/yo/cerrar-sesiones` | Invalida todos los tokens de la cuenta | Consulta |
+| `PUT /api/usuarios/{id}/clave` | Restablece la contraseña de otra cuenta | Administrador |
+| `GET /api/auditoria` | Consulta los eventos de seguridad; filtra por `tipo` y `cuentaId` | Administrador |
+| `GET /actuator/health` | Indica si el servicio y la base de datos responden | Público |
 | `GET`, `POST` y `PUT` en `/api/usuarios` | Administra las cuentas | Administrador |
 
 ### Filtros de empleados
@@ -144,12 +159,23 @@ erDiagram
         date fecha_ingreso
         date fecha_retiro
     }
+    EMPLEADOS ||--o{ HISTORIAL_EMPLEADOS : registra
+    HISTORIAL_EMPLEADOS {
+        bigint id PK
+        bigint empleado_id FK
+        bigint usuario_id FK
+        timestamptz fecha
+        varchar tipo
+        varchar valor_anterior
+        varchar valor_nuevo
+    }
     USUARIOS {
         bigint id PK
         varchar correo UK
         varchar clave_hash
         varchar rol
         boolean activo
+        int sesion
     }
 ```
 
@@ -185,7 +211,7 @@ src/main/java/com/gestion/empleados
 ├── service       Casos de uso, transacciones, filtros y reportes
 ├── entity        Modelo y reglas propias de cada registro
 ├── repository    Acceso a datos con Spring Data JPA
-├── security      Tokens, límite de intentos y respuestas 401 y 403
+├── security      Tokens, encabezados, límites de intentos y de tamaño, respuestas 401 y 403
 ├── exception     Errores con el formato Problem Details (RFC 9457)
 ├── dto           Datos que entran y salen de la API
 └── config        Datos de ejemplo, Swagger y zona horaria
@@ -198,13 +224,18 @@ src/main/java/com/gestion/empleados
 - **Los datos reservados se filtran en el servidor.** El rol de consulta tampoco puede descubrir un documento usando la búsqueda.
 - **Los permisos se revisan en cada solicitud.** Al desactivar una cuenta, su token deja de servir de inmediato.
 - **Las consultas evitan el problema N+1.** La lista de empleados trae el cargo y el departamento en la misma consulta.
-- **Las ediciones simultáneas se detectan.** `@Version` evita que una modificación sobrescriba otra realizada al mismo tiempo.
+- **Nadie pisa cambios ajenos sin saberlo.** `GET` entrega la versión del registro en `ETag` y `PUT` la exige en `If-Match`. Si alguien guardó antes, la respuesta es 412 y hay que consultar de nuevo; sin `If-Match`, es 428. Además, `@Version` detecta dos guardados en el mismo instante.
+- **Los cambios sensibles quedan registrados.** El historial guarda el ingreso, los cambios de cargo y salario, los retiros y sus anulaciones, con la fecha y la cuenta responsable. Sus filas no se modifican.
+- **Cambiar la contraseña cierra las sesiones.** Cada token lleva el número de sesión de la cuenta; al cambiar la contraseña ese número aumenta y los tokens anteriores dejan de servir.
+- **El límite de intentos tiene dos niveles.** Cinco fallos bloquean una cuenta desde una dirección, y treinta fallos bloquean la dirección completa, aunque pruebe correos distintos. El cambio de contraseña comparte el mismo límite, para que un token robado no sirva para adivinar la contraseña actual.
+
+Las medidas de seguridad completas, los riesgos que quedan y cómo reportar una vulnerabilidad están en [SECURITY.md](SECURITY.md).
 
 ## Pruebas
 
-Son 42: 33 unitarias, que no necesitan base de datos, y 9 de integración, que recorren la API contra PostgreSQL. GitHub Actions las ejecuta todas en cada cambio.
+Son 63: 48 unitarias, que no necesitan base de datos, y 15 de integración, que recorren la API contra PostgreSQL. GitHub Actions las ejecuta todas en cada cambio, y CodeQL analiza el código en busca de vulnerabilidades.
 
-Con Java 17 o superior y Maven instalados:
+Con Java 21 y Maven instalados:
 
 ```bash
 mvn test
@@ -225,19 +256,23 @@ Para usar valores propios, copie `.env.example` como `.env`.
 
 | Variable | Uso | Valor inicial |
 |---|---|---|
-| `PERFIL` | `demo` carga los datos de ejemplo; vacío los omite | `demo` |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Primer administrador, sin el perfil demo | |
-| `JWT_SECRET` | Clave de firma, mínimo 32 caracteres | Temporal en cada arranque |
+| `PERFIL` | `demo` carga los datos de ejemplo; `produccion`, para un servidor detrás de un proxy; vacío no aplica ninguno | `demo` |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Primer administrador, sin el perfil demo. La contraseña debe cumplir la política | |
+| `JWT_SECRET` | Clave de firma: genérela con `openssl rand -base64 48` | Temporal en cada arranque; obligatoria con `produccion` |
+| `JWT_DURACION` | Vigencia de cada token | `30m` |
+| `DOCUMENTACION_ACTIVA` | Muestra Swagger | `true`; `false` con `produccion` |
 | `DB_PASSWORD` | Contraseña de PostgreSQL | `empleados` |
 | `API_PORT`, `DB_PORT` | Puertos locales | `8082`, `5434` |
 
-El perfil `demo` usa contraseñas públicas. En un servidor, déjelo vacío y defina sus propias credenciales.
+El perfil `demo` usa contraseñas públicas. En un servidor, use `PERFIL=produccion` y defina sus propias credenciales. Ese perfil no arranca sin `JWT_SECRET`, oculta Swagger salvo que `DOCUMENTACION_ACTIVA=true`, y toma la IP del cliente del encabezado `X-Forwarded-For`, que agrega el proxy; sin él, el límite de intentos vería a todos los usuarios como una sola dirección. No lo active si la API recibe conexiones directas, porque ese encabezado se puede falsificar.
 
 ## Limitaciones
 
-- No guarda el historial de cambios de cargo o salario.
-- Las personas no pueden cambiar la contraseña de su cuenta; la define el administrador al crearla.
+- El historial registra el cargo, el salario y los retiros, pero no los cambios de datos personales como el teléfono.
+- Si alguien olvida su contraseña, no hay recuperación por correo: un administrador debe restablecerla.
+- No hay segundo factor de autenticación (2FA).
 - El límite de intentos de inicio de sesión se guarda en memoria y no se comparte entre varios servidores.
+- Las pruebas de integración necesitan un PostgreSQL ya iniciado con `docker compose up -d db`.
 
 ## Autor
 

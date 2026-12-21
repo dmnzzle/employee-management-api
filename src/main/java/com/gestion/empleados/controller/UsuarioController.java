@@ -1,8 +1,10 @@
 package com.gestion.empleados.controller;
 
 import com.gestion.empleados.dto.ActualizarUsuarioRequest;
+import com.gestion.empleados.dto.CambiarClaveRequest;
 import com.gestion.empleados.dto.CrearUsuarioRequest;
 import com.gestion.empleados.dto.PaginaResponse;
+import com.gestion.empleados.dto.RestablecerClaveRequest;
 import com.gestion.empleados.dto.UsuarioResponse;
 import com.gestion.empleados.security.UsuarioActual;
 import com.gestion.empleados.service.UsuarioService;
@@ -41,6 +43,25 @@ public class UsuarioController {
         return servicio.obtener(actual.id());
     }
 
+    @PutMapping("/yo/clave")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Cambiar mi contraseña",
+            description = "Exige la contraseña actual. Cierra todas las sesiones abiertas, incluida la que hace el "
+                    + "cambio: inicie sesión de nuevo con la contraseña nueva.")
+    public void cambiarClave(@Valid @RequestBody CambiarClaveRequest datos,
+                             @AuthenticationPrincipal UsuarioActual actual) {
+        servicio.cambiarClave(actual, datos.claveActual(), datos.claveNueva());
+    }
+
+    @PostMapping("/yo/cerrar-sesiones")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Cerrar todas mis sesiones",
+            description = "Invalida todos los tokens de la cuenta, en cualquier equipo, incluido el que hace la "
+                    + "solicitud. Úselo al terminar o si cree que alguien obtuvo uno de sus tokens.")
+    public void cerrarSesiones(@AuthenticationPrincipal UsuarioActual actual) {
+        servicio.cerrarSesiones(actual);
+    }
+
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Consultar las cuentas (administrador)")
@@ -56,6 +77,16 @@ public class UsuarioController {
     @Operation(summary = "Crear una cuenta (administrador)")
     public UsuarioResponse crear(@Valid @RequestBody CrearUsuarioRequest datos) {
         return servicio.crear(datos.nombre(), datos.correo(), datos.clave(), datos.rol());
+    }
+
+    @PutMapping("/{id}/clave")
+    @PreAuthorize("hasRole('ADMIN')")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Restablecer la contraseña de otra cuenta (administrador)",
+            description = "Para quien olvidó su contraseña. Cierra las sesiones abiertas de esa cuenta.")
+    public void restablecerClave(@PathVariable Long id, @Valid @RequestBody RestablecerClaveRequest datos,
+                                 @AuthenticationPrincipal UsuarioActual actual) {
+        servicio.restablecerClave(id, datos.claveNueva(), actual);
     }
 
     @PutMapping("/{id}")
